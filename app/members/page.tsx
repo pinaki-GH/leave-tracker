@@ -80,6 +80,9 @@ export default function MembersPage() {
   const [newHolidayLocation, setNewHolidayLocation] = useState("");
   const [newHolidayOrg, setNewHolidayOrg] = useState("");
 
+  const [copyHolidaySourceYear, setCopyHolidaySourceYear] = useState("2026");
+  const [copyHolidayTargetYear, setCopyHolidayTargetYear] = useState("2027");
+
   const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
   const [editHoliday, setEditHoliday] = useState<Partial<Holiday>>({});
 
@@ -1255,6 +1258,121 @@ export default function MembersPage() {
     saveHolidays(holidays.filter(h => h.id !== id));
   };
 
+  const copyCompanyHolidaysToYear = () => {
+    const sourceYear = Number(copyHolidaySourceYear);
+    const targetYear = Number(copyHolidayTargetYear);
+
+    if (
+      !Number.isInteger(sourceYear) ||
+      !Number.isInteger(targetYear) ||
+      sourceYear < 1900 ||
+      targetYear < 1900 ||
+      sourceYear === targetYear
+    ) {
+      alert("Please select two different valid years.");
+      return;
+    }
+
+    const sourceHolidays = holidays.filter(
+      holiday => holiday.date.slice(0, 4) === String(sourceYear)
+    );
+
+    if (sourceHolidays.length === 0) {
+      alert(`No Company Holidays were found for ${sourceYear}.`);
+      return;
+    }
+
+    // Use the same natural key as the Excel import:
+    // Date + Organization + Location.
+    const existingTargetKeys = new Set(
+      holidays
+        .filter(holiday => holiday.date.slice(0, 4) === String(targetYear))
+        .map(
+          holiday =>
+            `${holiday.date}|${holiday.organization.trim().toLowerCase()}|${holiday.location
+              .trim()
+              .toLowerCase()}`
+        )
+    );
+
+    const copiedHolidays: Holiday[] = [];
+    let skippedCount = 0;
+    let leapDaySkippedCount = 0;
+
+    sourceHolidays.forEach(holiday => {
+      const dateParts = holiday.date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+      if (!dateParts) {
+        skippedCount++;
+        return;
+      }
+
+      const month = dateParts[2];
+      const day = dateParts[3];
+
+      // February 29 cannot be copied into a non-leap target year.
+      // Skip it rather than silently changing the holiday date.
+      if (
+        month === "02" &&
+        day === "29" &&
+        !(
+          targetYear % 4 === 0 &&
+          (targetYear % 100 !== 0 || targetYear % 400 === 0)
+        )
+      ) {
+        leapDaySkippedCount++;
+        return;
+      }
+
+      const targetDate = `${targetYear}-${month}-${day}`;
+      const naturalKey = `${targetDate}|${holiday.organization
+        .trim()
+        .toLowerCase()}|${holiday.location.trim().toLowerCase()}`;
+
+      if (existingTargetKeys.has(naturalKey)) {
+        skippedCount++;
+        return;
+      }
+
+      existingTargetKeys.add(naturalKey);
+      copiedHolidays.push({
+        ...holiday,
+        id: crypto.randomUUID(),
+        date: targetDate,
+      });
+    });
+
+    if (copiedHolidays.length === 0) {
+      alert(
+        `No holidays were copied. ${skippedCount} existing or invalid record(s) were skipped.${
+          leapDaySkippedCount > 0
+            ? ` ${leapDaySkippedCount} February 29 holiday record(s) were skipped because ${targetYear} is not a leap year.`
+            : ""
+        }`
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Copy ${copiedHolidays.length} Company Holiday record(s) from ${sourceYear} to ${targetYear}?\n\nExisting ${targetYear} holidays will not be overwritten.`
+    );
+
+    if (!confirmed) return;
+
+    saveHolidays([...holidays, ...copiedHolidays]);
+
+    alert(
+      `${copiedHolidays.length} Company Holiday record(s) copied from ${sourceYear} to ${targetYear}.` +
+        (skippedCount > 0
+          ? ` ${skippedCount} existing or invalid record(s) were skipped.`
+          : "") +
+        (leapDaySkippedCount > 0
+          ? ` ${leapDaySkippedCount} February 29 record(s) were skipped because ${targetYear} is not a leap year.`
+          : "") +
+        ` You can now edit the copied ${targetYear} holidays independently.`
+    );
+  };
+
   /* ================= CUSTOM HOLIDAYS ================= */
 
 const addOverride = () => {
@@ -1707,6 +1825,53 @@ const deleteOverride = (id: string) => {
       {activeTab === "holidays" && (
         <div className="bg-white p-6 rounded shadow">
           <h2 className="font-bold mb-4">Company Holidays</h2>
+
+          <div className="border rounded p-4 mb-5 bg-gray-50">
+            <h3 className="font-semibold mb-2">Copy Company Holidays Between Years</h3>
+            <p className="text-sm text-gray-600 mb-3">
+              Copy holidays from one year to another. Holiday names, organizations
+              and locations are retained; only the year in the date is changed.
+              Existing target-year holidays are never overwritten.
+            </p>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="block text-sm mb-1">Copy from year</label>
+                <input
+                  type="number"
+                  min="1900"
+                  max="9999"
+                  value={copyHolidaySourceYear}
+                  onChange={e => setCopyHolidaySourceYear(e.target.value)}
+                  className="border p-2 rounded w-32"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-1">Copy to year</label>
+                <input
+                  type="number"
+                  min="1900"
+                  max="9999"
+                  value={copyHolidayTargetYear}
+                  onChange={e => setCopyHolidayTargetYear(e.target.value)}
+                  className="border p-2 rounded w-32"
+                />
+              </div>
+
+              <button
+                onClick={copyCompanyHolidaysToYear}
+                className="bg-blue-600 text-white px-4 py-2 rounded"
+              >
+                Copy Holidays
+              </button>
+            </div>
+
+            <p className="text-xs text-gray-500 mt-3">
+              After copying, edit dates, names, organizations or locations
+              directly in the holiday list below. The source-year records remain unchanged.
+            </p>
+          </div>
 
           <div className="flex flex-wrap gap-2 mb-4">
             <label className="bg-gray-100 border px-4 py-2 rounded cursor-pointer">
