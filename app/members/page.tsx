@@ -93,6 +93,9 @@ export default function MembersPage() {
   const [selectedHolidayLocation, setSelectedHolidayLocation] =
     useState("All Locations");
 
+  const [selectedHolidayYear, setSelectedHolidayYear] =
+    useState("All Years");
+
   const [memberHolidayOverrides, setMemberHolidayOverrides] =
   useState<MemberHolidayOverride[]>([]);
 
@@ -1969,15 +1972,33 @@ const deleteOverride = (id: string) => {
                 ))}
             </select>
 
+            <select
+              className="border p-2"
+              value={selectedHolidayYear}
+              onChange={e => setSelectedHolidayYear(e.target.value)}
+            >
+              <option value="All Years">All Years</option>
+
+              {Array.from(
+                new Set(
+                  holidays
+                    .map(h => h.date.slice(0, 4))
+                    .filter(year => /^\d{4}$/.test(year))
+                )
+              )
+                .sort((a, b) => Number(b) - Number(a))
+                .map(year => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+            </select>
+
             <button
               onClick={() => {
-                setSelectedHolidayOrg(
-                  "All Leave Organizations"
-                );
-
-                setSelectedHolidayLocation(
-                  "All Locations"
-                );
+                setSelectedHolidayOrg("All Leave Organizations");
+                setSelectedHolidayLocation("All Locations");
+                setSelectedHolidayYear("All Years");
               }}
               className="ml-auto border px-4 py-2 rounded"
             >
@@ -2020,7 +2041,9 @@ const deleteOverride = (id: string) => {
                   (selectedHolidayLocation ===
                     "All Locations" ||
                     h.location ===
-                      selectedHolidayLocation)
+                      selectedHolidayLocation) &&
+                  (selectedHolidayYear === "All Years" ||
+                    h.date.slice(0, 4) === selectedHolidayYear)
                 )
                 .map((h, idx) => (
                   <tr
